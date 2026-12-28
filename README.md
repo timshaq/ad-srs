@@ -1,0 +1,91 @@
+# adblock-srs
+
+Единый DNS-фильтр для sing-box. Сборщик объединяет списки AdGuard DNS, применяет исключения ко всему набору и вызывает официальный компилятор sing-box.
+
+**[Скачать adblock.srs](https://raw.githubusercontent.com/timshaq/ad-srs/main/dist/adblock.srs)** · [Текст правил](https://raw.githubusercontent.com/timshaq/ad-srs/main/dist/adblock.txt) · [Журнал сборок](https://github.com/timshaq/ad-srs/actions/workflows/build.yml)
+
+## Подключение
+
+Добавьте объект из `route.rule_set` в свой массив наборов правил, а правило из `dns.rules` разместите перед общими правилами DNS. Сохраните имеющиеся серверы и маршруты. DNS-запросы приложений должны проходить через sing-box.
+
+```json
+{
+  "dns": {
+    "rules": [
+      {"rule_set": ["adblock"], "action": "reject"}
+    ]
+  },
+  "route": {
+    "rule_set": [
+      {
+        "tag": "adblock",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/timshaq/ad-srs/main/dist/adblock.srs",
+        "update_interval": "24h"
+      }
+    ]
+  }
+}
+```
+
+Проверьте конфигурацию командой `sing-box check -c config.json`. Для локальной копии замените объект удалённого набора на `{"tag":"adblock","type":"local","format":"binary","path":"/path/to/adblock.srs"}`.
+
+Сборка проверяет через `sing-box rule-set match`, что блокируются `a.rutube.ru` и `ssp.rutube.ru`, а основной домен RUTUBE, API и выбранные адреса плеера остаются доступными для DNS. Полный список проверок находится в [bin/build.py](bin/build.py). Это не проверка воспроизведения видео. DNS-фильтрация не гарантирует удаление всей рекламы, особенно при её доставке с тех же доменов, что и видео.
+
+## Источники и права
+
+Код, дополнительные правила и объединённая производная сборка распространяются по [GNU GPL v3](LICENSE), без гарантий. Авторство исходных списков сохраняется за их составителями. В репозитории рядом с бинарным файлом доступны исходный текст правил и сценарии сборки. Изменения включают объединение, нормализацию, исключение несовместимых строк, дедупликацию, сортировку и компиляцию. Даты изменений указаны в [истории сборок](https://github.com/timshaq/ad-srs/commits/main/dist/).
+
+| Проект и авторы | Условия | В сборке |
+| --- | --- | --- |
+| [HaGeZi Normal](https://github.com/hagezi/dns-blocklists) · HaGeZi | [GPLv3](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) | Да |
+| [oisd big](https://oisd.nl/) · Stephan van Ruth | [GPLv3](https://github.com/sjhgvr/oisd/blob/main/LICENSE) | Да |
+| [AdGuard DNS filter](https://github.com/AdguardTeam/AdGuardSDNSFilter) · AdGuard и авторы исходных фильтров | [GPLv3](https://github.com/AdguardTeam/AdGuardSDNSFilter/blob/master/LICENSE) | Да |
+| [Собственные правила](config/custom.txt) · участники проекта | [GPLv3](LICENSE) | Да |
+| [1Hosts Lite](https://github.com/badmojr/1Hosts) · badmojr и [участники](https://badmojr.github.io/1Hosts/-data/lists/assets.txt) | [MPL 2.0](https://github.com/badmojr/1Hosts/blob/master/LICENSE) | Нет |
+
+Три включённых проекта публикуют готовые списки под GPLv3. Для 1Hosts Lite условия MPL 2.0 при слиянии исходных строк в один общий файл требуют отдельной проверки. Источник отключён. Перед публикацией новых списков проверьте лицензии, авторство и возможность распространения производных файлов под GPLv3. При распространении SRS сохраняйте уведомления, лицензию и доступ к соответствующим исходникам той же версии.
+
+## Локальная сборка
+
+Linux x86-64, Python 3.10+, bash, curl, tar и sha256sum. Из корня проекта выполните
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+bash bin/install.sh
+python -m unittest discover -s tests -v
+python bin/build.py
+```
+
+Установщик сверяет SHA-256 архива [sing-box 1.14.11](https://github.com/SagerNet/sing-box/releases/tag/v1.14.11) с закреплённым значением до распаковки. Для другой платформы поместите официальный исполняемый файл той же версии в `.tools/sing-box`. При смене версии обновите [версию](config/sing-box.version) и SHA-256 в [установщике](bin/install.sh).
+
+Файлы `dist/adblock.txt` и `dist/adblock.srs` заменяются после проверки во временном каталоге. При одинаковом содержимом источников порядок их перечисления не влияет на результат. Удалённые списки меняются со временем.
+
+## Изменение правил
+
+Добавляйте строки в [config/custom.txt](config/custom.txt). Пример блокирует домен и его поддомены с одним исключением.
+
+```text
+||ads.example.org^
+@@||allowed.ads.example.org^
+```
+
+Чтобы подключить список, добавьте запись в массив `sources` в [config/sources.yaml](config/sources.yaml). Укажите уникальное имя и ровно одно поле расположения, `url` для HTTPS или `path` для файла относительно корня репозитория.
+
+```yaml
+  - name: extra
+    path: config/extra.txt
+    enabled: false
+    min_rules: 1
+```
+
+Установите `enabled: true` для включения. Порог `min_rules` помогает выявить неполные ответы. Удалённый список должен содержать хотя бы одно поддерживаемое правило. Локальный файл может состоять только из комментариев.
+
+Поддерживаются доменные шаблоны, исключения `@@`, совместимые регулярные выражения, `$important` и перенаправления на нулевой адрес. Сборщик применяет `$badfilter` к совпадающему правилу до компиляции. Ограничения по клиенту, типу DNS-запроса, приложению и URL-пути не отбрасываются по отдельности — вся неподдерживаемая строка пропускается с предупреждением. Если сам компилятор сообщает о потере правил, сборка завершается ошибкой.
+
+## Автоматизация
+
+[GitHub Actions](.github/workflows/build.yml) запускает сборку ежедневно в 03:17 UTC, при изменениях входных файлов в main и вручную через **Actions → Build adblock → Run workflow** на ветке main. Для публикации нужны включённые Actions и право записи в main для GITHUB_TOKEN. Одновременно выполняется одна сборка. Оба файла публикуются одним коммитом только при изменениях. Ошибка источника, компилятора или тестов останавливает публикацию.

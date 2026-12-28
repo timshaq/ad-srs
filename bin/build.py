@@ -2,6 +2,7 @@
 """Build a single AdGuard DNS rule-set with the official sing-box CLI."""
 import logging
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,8 +24,16 @@ PATTERN = re.compile(r"(@@)?(\|{0,2})([a-zA-Z0-9_.*-]+)(\^?\|?)")
 MODIFIERS = {"important", "dnsrewrite=0.0.0.0", "dnsrewrite=::"}
 
 
+class ConfigLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep)
+        if len(mapping) != len(node.value):
+            raise ValueError(f"Duplicate YAML key near line {node.start_mark.line + 1}")
+        return mapping
+
+
 def sources(root):
-    data = yaml.safe_load((root / "config/sources.yaml").read_text(encoding="utf-8"))
+    data = yaml.load((root / "config/sources.yaml").read_text(encoding="utf-8"), Loader=ConfigLoader)
     if not isinstance(data, dict) or set(data) != {"sources"} or not isinstance(data["sources"], list):
         raise ValueError("Expected sources: [...]")
     names = set()
@@ -80,6 +89,9 @@ def normalize(line):
     if not line or line.startswith(("!", "#", "[Adblock", "[AdGuard")):
         return ""
     if len(line) > 4096 or any(c.isspace() for c in line):
+        hosts = re.fullmatch(r"(?:0\.0\.0\.0|::)\s+([A-Za-z0-9._-]+)", line)
+        if hosts:
+            return normalize(f"|{hosts[1]}^")
         return None
     if line.startswith(("/", "@@/")) and line.endswith("/"):
         # The converter drops IP regexps and parses $ inside @@/.../ as a modifier.
@@ -118,8 +130,10 @@ def merge(root, items):
         count = rejected = 0
         examples = []
         for line in content.splitlines():
-            if line.strip().endswith("$badfilter"):
-                target = normalize(line.strip().removesuffix("$badfilter"))
+            body, sep, options = line.strip().partition("$")
+            if sep and "badfilter" in options.split(",") and not body.startswith(("/", "@@/")):
+                rest = [opt for opt in options.split(",") if opt != "badfilter"]
+                target = normalize(body + ("$" + ",".join(rest) if rest else ""))
                 if target:
                     disabled.add(target)
                     count += 1
@@ -139,7 +153,10 @@ def merge(root, items):
         logging.info("%s: rules=%d, skipped=%d", name, count, rejected)
         if rejected:
             logging.warning("%s: unsupported rules, examples: %r", name, examples)
-        if count - rejected < max(item.get("min_rules", 0), int("url" in item or count > 0)):
+        minimum = item.get("min_rules", 0)
+        if "url" in item or count:
+            minimum = max(1, minimum)
+        if count - rejected < minimum:
             raise ValueError(f"{name}: too few supported rules")
         total += count
         skipped += rejected
@@ -186,6 +203,24 @@ def validate(binary):
     logging.info("RUTUBE checks passed: %d blocked, %d allowed", len(ADS), len(PLAYER))
 
 
+def publish(stage, dest):
+    """Keep unrelated dist files and roll back a failed second replacement."""
+    dest.mkdir(exist_ok=True)
+    text = dest / "adblock.txt"
+    backup = stage.parent / "previous.txt"
+    if text.exists():
+        shutil.copy2(text, backup)
+    (stage / text.name).replace(text)
+    try:
+        (stage / "adblock.srs").replace(dest / "adblock.srs")
+    except OSError:
+        if backup.exists():
+            backup.replace(text)
+        else:
+            text.unlink()
+        raise
+
+
 def build(root=ROOT):
     items = sources(root)
     version = run("version").splitlines()[0]
@@ -197,16 +232,7 @@ def build(root=ROOT):
         stage = Path(tmp) / "dist"
         stage.mkdir()
         validate(compile_rules(stage, rules))
-        dest = root / "dist"
-        backup = Path(tmp) / "previous"
-        if dest.exists():
-            dest.rename(backup)
-        try:
-            stage.rename(dest)
-        except OSError:
-            if backup.exists():
-                backup.rename(dest)
-            raise
+        publish(stage, root / "dist")
     logging.info("Build successful")
 
 

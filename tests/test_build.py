@@ -2,7 +2,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import yaml
 
@@ -40,6 +40,29 @@ class BuildTests(unittest.TestCase):
     def test_disabled(self):
         self.config(self.items + [{"name": "x", "enabled": False, "path": "missing"}])
         self.assertEqual(build.sources(self.root), self.items)
+
+    def test_duplicate_key(self):
+        (self.root / "config/sources.yaml").write_text(
+            "sources: [{name: a, path: a, enabled: false, enabled: true}]")
+        with self.assertRaises(ValueError):
+            build.sources(self.root)
+
+    def test_http_errors(self):
+        item = {"name": "remote", "url": "https://example.org"}
+        for status, content, length in [(404, b"||site.test^", 12), (200, b"", 0),
+                                        (200, b"<html>", 6), (200, b"||site.test^", 100)]:
+            response = MagicMock(status=status, url=item["url"])
+            response.read.return_value = content
+            response.headers.get.return_value = length
+            with patch.object(build, "urlopen") as request, self.assertRaises(RuntimeError if content else ValueError):
+                request.return_value.__enter__.return_value = response
+                build.merge(self.root, [item])
+
+    def test_exact_host(self):
+        rule = build.normalize("0.0.0.0 exact.test")
+        binary = build.compile_rules(self.root, [rule, "||other.test^"])
+        self.assertTrue(build.matches(binary, "exact.test"))
+        self.assertFalse(build.matches(binary, "sub.exact.test"))
 
     def test_merge_and_global_exception(self):
         rules = build.merge(self.root, self.items)
@@ -98,6 +121,15 @@ class BuildTests(unittest.TestCase):
     def test_reject_short_list(self):
         with self.assertRaises(ValueError):
             build.merge(self.root, [dict(self.items[0], min_rules=2)])
+
+    def test_failed_replace(self):
+        stage = self.root / "stage"
+        stage.mkdir()
+        (stage / "adblock.txt").write_text("new")
+        (self.root / "adblock.txt").write_text("old")
+        with self.assertRaises(OSError):
+            build.publish(stage, self.root)
+        self.assertEqual((self.root / "adblock.txt").read_text(), "old")
 
 
 if __name__ == "__main__":
