@@ -200,7 +200,9 @@ def validate(binary):
         expected = domain in ADS
         if matches(binary, domain) != expected:
             raise ValueError(f"{domain}: expected blocked={expected}")
-    logging.info("RUTUBE checks passed: %d blocked, %d allowed", len(ADS), len(PLAYER))
+    if matches(binary, "yandex.ru"):
+        raise ValueError("Unexpected block of yandex.ru")
+    logging.info("Domain checks passed: %d blocked, %d allowed", len(ADS), len(PLAYER) + 1)
 
 
 def publish(stage, dest):

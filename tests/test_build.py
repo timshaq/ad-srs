@@ -93,6 +93,13 @@ class BuildTests(unittest.TestCase):
         self.second.write_text("||site.test^$badfilter\n||ads.test^\n")
         self.assertEqual(build.merge(self.root, self.items[::-1]), ["||ads.test^"])
 
+    def test_custom_rutube_host(self):
+        rules = build.merge(build.ROOT, [{"name": "custom", "path": "config/custom.txt"}])
+        binary = build.compile_rules(self.root, rules)
+        self.assertTrue(build.matches(binary, "ac.rutube.ru"))
+        for domain in ("rutube.ru", "api.rutube.ru", "player.rutube.ru", "yandex.ru"):
+            self.assertFalse(build.matches(binary, domain))
+
     def test_invalid_binary(self):
         with self.assertRaises(RuntimeError):
             build.validate(self.first)

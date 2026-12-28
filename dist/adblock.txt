@@ -300,6 +300,7 @@ gcdsdk.appsflyersdk.com^
 prd.api.bleacherreport.com^
 vkcdnservice.appspot.com^
 |a.klaviyo.com^
+|ac.rutube.ru^
 |c.blue.*.com^|
 |load.gtm.
 |load.sgtm.

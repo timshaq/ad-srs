@@ -1,0 +1,6 @@
+[Adblock Plus 2.0]
+! Title: ad-srs — AdFox и RUTUBE
+! Homepage: https://github.com/timshaq/ad-srs
+! Фильтр для браузера. Не включать в DNS-сборку.
+|https://yandex.ru/adfox/277740^
+|https://ac.rutube.ru/api/v1/
