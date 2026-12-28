@@ -1,0 +1,46 @@
+name: Build adblock
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'config/**'
+      - 'bin/**'
+      - 'tests/**'
+      - 'requirements.txt'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: adblock-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: bash bin/install.sh
+      - run: python -m unittest discover -s tests -v
+      - run: python bin/build.py
+      - name: Publish changed files together
+        run: |
+          git add -- dist/adblock.txt dist/adblock.srs
+          if git diff --cached --quiet; then
+            echo 'No changes'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update adblock rules $(date -u +%F)"
+          git push origin HEAD:main

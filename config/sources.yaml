@@ -1,0 +1,24 @@
+sources:
+  - name: hagezi-normal
+    url: https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/multi.txt
+    enabled: true
+    min_rules: 100000
+
+  # MPL 2.0 — excluded from the combined GPLv3 distribution.
+  - name: 1hosts-lite
+    url: https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/adblock.txt
+    enabled: false
+
+  - name: oisd-big
+    url: https://big.oisd.nl/
+    enabled: true
+    min_rules: 100000
+
+  - name: adguard-dns
+    url: https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt
+    enabled: true
+    min_rules: 100000
+
+  - name: custom
+    path: config/custom.txt
+    enabled: true

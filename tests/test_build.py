@@ -1,0 +1,104 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
+import build
+
+
+class BuildTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "config").mkdir()
+        self.first = self.root / "a"
+        self.second = self.root / "b"
+        self.first.write_bytes(b"\xef\xbb\xbf[Adblock Plus]\r\n! note\r\n ||Site.test^  \r\n")
+        self.second.write_text("# note\n\n@@||ok.site.test^\n||site.test^\n")
+        self.items = [{"name": i, "path": i} for i in ("a", "b")]
+        self.config(self.items)
+
+    def config(self, items):
+        (self.root / "config/sources.yaml").write_text(yaml.safe_dump({"sources": items}))
+
+    def test_config(self):
+        self.assertTrue(build.sources(build.ROOT))
+        for items in (None, [], self.items * 2, [{"path": "a"}],
+                      [{"name": "a", "url": "http://foo"}],
+                      [{"name": "a", "path": "missing"}],
+                      [{"name": "a", "path": "a", "enabled": "false"}],
+                      [{"name": "a", "path": "a", "url": "https://foo"}]):
+            with self.subTest(items=items), self.assertRaises(ValueError):
+                self.config(items)
+                build.sources(self.root)
+
+    def test_disabled(self):
+        self.config(self.items + [{"name": "x", "enabled": False, "path": "missing"}])
+        self.assertEqual(build.sources(self.root), self.items)
+
+    def test_merge_and_global_exception(self):
+        rules = build.merge(self.root, self.items)
+        self.assertEqual(rules, ["@@||ok.site.test^", "||site.test^"])
+        self.assertEqual(rules, build.merge(self.root, self.items[::-1]))
+        srs = build.compile_rules(self.root, rules)
+        self.assertTrue(build.matches(srs, "site.test"))
+        self.assertTrue(build.matches(srs, "ads.site.test"))
+        self.assertFalse(build.matches(srs, "ok.site.test"))
+        self.assertFalse(build.matches(srs, "other.test"))
+
+    def test_modifiers(self):
+        for suffix in ("$dnstype=A", "$app=foo", "$network=wifi", "$dnsrewrite=1.2.3.4",
+                       "$important,client=pc", "$third-party", "/path", "?query"):
+            self.assertIsNone(build.normalize("||restricted.test^" + suffix))
+        self.second.write_text("@@||site.test^\n||force.site.test^$important\n"
+                               "@@||allow.force.site.test^$important\n"
+                               "||restricted.test^$dnstype=A\n||ads.test^$dnsrewrite=0.0.0.0\n")
+        rules = build.merge(self.root, self.items)
+        self.assertIn("||force.site.test^$important", rules)
+        binary = build.compile_rules(self.root, rules)
+        self.assertTrue(build.matches(binary, "force.site.test"))
+        self.assertTrue(build.matches(binary, "ads.test"))
+        self.assertFalse(build.matches(binary, "allow.force.site.test"))
+        self.assertFalse(build.matches(binary, "restricted.test"))
+
+    def test_badfilter(self):
+        self.second.write_text("||site.test^$badfilter\n||ads.test^\n")
+        self.assertEqual(build.merge(self.root, self.items[::-1]), ["||ads.test^"])
+
+    def test_invalid_binary(self):
+        with self.assertRaises(RuntimeError):
+            build.validate(self.first)
+
+    def test_previous_build(self):
+        self.first.write_text("||a.rutube.ru^\n||ssp.rutube.ru^\n")
+        build.build(self.root)
+        def snapshot():
+            return {p.name: p.read_bytes() for p in (self.root / "dist").iterdir()}
+        previous = snapshot()
+        self.assertEqual(set(previous), {"adblock.txt", "adblock.srs"})
+        with patch.object(build, "compile_rules", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                build.build(self.root)
+        self.assertEqual(snapshot(), previous)
+        self.second.write_text("||player.rutube.ru^\n")
+        with self.assertRaises(ValueError):
+            build.build(self.root)
+        self.assertEqual(snapshot(), previous)
+        self.config(self.items + [{"name": "x", "url": "https://example.org"}])
+        with patch.object(build, "urlopen", side_effect=TimeoutError):
+            with self.assertRaises(RuntimeError):
+                build.build(self.root)
+        self.assertEqual(snapshot(), previous)
+
+    def test_reject_short_list(self):
+        with self.assertRaises(ValueError):
+            build.merge(self.root, [dict(self.items[0], min_rules=2)])
+
+
+if __name__ == "__main__":
+    unittest.main()
