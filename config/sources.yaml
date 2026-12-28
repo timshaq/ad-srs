@@ -19,6 +19,18 @@ sources:
     enabled: true
     min_rules: 100000
 
+  - name: ruadlist
+    url: https://easylist-downloads.adblockplus.org/ruadlist.txt
+    format: browser
+    enabled: true
+    min_rules: 1000
+
+  - name: adguard-russian
+    url: https://filters.adtidy.org/extension/chromium/filters/1.txt
+    format: browser
+    enabled: true
+    min_rules: 250
+
   - name: custom
     path: config/custom.txt
     enabled: true

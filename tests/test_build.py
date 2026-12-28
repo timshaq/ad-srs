@@ -31,6 +31,7 @@ class BuildTests(unittest.TestCase):
         for items in (None, [], self.items * 2, [{"path": "a"}],
                       [{"name": "a", "url": "http://foo"}],
                       [{"name": "a", "path": "missing"}],
+                      [{"name": "a", "path": "a", "format": "unknown"}],
                       [{"name": "a", "path": "a", "enabled": "false"}],
                       [{"name": "a", "path": "a", "url": "https://foo"}]):
             with self.subTest(items=items), self.assertRaises(ValueError):
@@ -93,12 +94,25 @@ class BuildTests(unittest.TestCase):
         self.second.write_text("||site.test^$badfilter\n||ads.test^\n")
         self.assertEqual(build.merge(self.root, self.items[::-1]), ["||ads.test^"])
 
-    def test_custom_rutube_host(self):
-        rules = build.merge(build.ROOT, [{"name": "custom", "path": "config/custom.txt"}])
+    def test_browser_filter(self):
+        self.second.write_text(
+            "[Adblock Plus 2.0]\n||ads.example.org^\n@@||ok.site.test^\n"
+            "||ac.rutube.ru/api/*/banner_rules?\n||yandex.*/adfox/\n"
+            "||rutube.ru^$domain=example.org\n||cdn.test^$third-party\n"
+            "||site.test^$script,badfilter\n/banner/\n.example.org\n"
+            "!#if ext_abp\n||conditional.test^\n!#else\n||other.test^\n!#endif\n"
+            "||disabled.test^\n||disabled.test^$badfilter\n")
+        rules = build.merge(self.root, [self.items[0], dict(self.items[1], format="browser")])
+        self.assertEqual(rules, ["@@||ok.site.test^", "||ads.example.org^", "||site.test^"])
         binary = build.compile_rules(self.root, rules)
-        self.assertTrue(build.matches(binary, "ac.rutube.ru"))
-        for domain in ("rutube.ru", "api.rutube.ru", "player.rutube.ru", "yandex.ru"):
+        self.assertTrue(build.matches(binary, "ads.example.org"))
+        for domain in ("ok.site.test", "ac.rutube.ru", "rutube.ru", "yandex.ru"):
             self.assertFalse(build.matches(binary, domain))
+
+    def test_browser_minimum_counts_only_compatible_rules(self):
+        self.first.write_text("||ads.test^\n||some.test/path\n")
+        with self.assertRaises(ValueError):
+            build.merge(self.root, [dict(self.items[0], format="browser", min_rules=2)])
 
     def test_invalid_binary(self):
         with self.assertRaises(RuntimeError):

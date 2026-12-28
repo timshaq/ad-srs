@@ -22,6 +22,12 @@ PLAYER = ("rutube.ru", "www.rutube.ru", "api.rutube.ru", "player.rutube.ru",
           "river.rutube.ru", "salam-1.rutube.ru", "rutubecdn.ru")
 PATTERN = re.compile(r"(@@)?(\|{0,2})([a-zA-Z0-9_.*-]+)(\^?\|?)")
 MODIFIERS = {"important", "dnsrewrite=0.0.0.0", "dnsrewrite=::"}
+# In browser lists a bare string or regex can match any part of a URL.
+# Import only complete host suffixes with an explicit separator.
+BROWSER_DOMAIN = re.compile(
+    r"(?:@@)?\|\|(?:[a-zA-Z0-9_-]+\.)+[a-zA-Z][a-zA-Z0-9-]*\^"
+    r"(?:\$(?:important|badfilter)(?:,(?:important|badfilter))*)?"
+)
 
 
 class ConfigLoader(yaml.SafeLoader):
@@ -39,13 +45,15 @@ def sources(root):
     names = set()
     enabled = []
     for item in data["sources"]:
-        keys = {"name", "path", "url", "enabled", "min_rules"}
+        keys = {"name", "path", "url", "enabled", "min_rules", "format"}
         if not isinstance(item, dict) or item.keys() - keys or len(item.keys() & {"url", "path"}) != 1:
             raise ValueError(f"Expected one url or path and known fields: {item}")
         name = item.get("name")
         if not isinstance(name, str) or not name.strip() or name in names:
             raise ValueError(f"Invalid or duplicate name: {name}")
         names.add(name)
+        if item.get("format", "dns") not in ("dns", "browser"):
+            raise ValueError(f"{name}: unknown filter format")
         minimum = item.get("min_rules", 1 if "url" in item else 0)
         if type(minimum) is not int or minimum < 0 or type(item.get("enabled", True)) is not bool:
             raise ValueError(f"{name}: invalid min_rules or enabled")
@@ -117,6 +125,25 @@ def normalize(line):
     return (exception or "") + anchor + domain.lower() + end + sep + options
 
 
+def browser_lines(content):
+    """Skip both branches of browser-specific preprocessor conditions."""
+    depth = 0
+    for line in content.splitlines():
+        line = line.strip()
+        if re.match(r"^!#if\b", line):
+            depth += 1
+        elif re.match(r"^!#endif\b", line):
+            depth -= 1
+            if depth < 0:
+                raise ValueError("Unexpected !#endif in browser filter")
+        elif not line or line.startswith(("!", "[Adblock", "[AdGuard")):
+            continue
+        else:
+            yield line, depth == 0 and bool(BROWSER_DOMAIN.fullmatch(line))
+    if depth:
+        raise ValueError("Unclosed !#if in browser filter")
+
+
 def merge(root, items):
     unique = set()
     disabled = set()
@@ -129,16 +156,21 @@ def merge(root, items):
             raise RuntimeError(f"{name}: {error}") from error
         count = rejected = 0
         examples = []
-        for line in content.splitlines():
-            body, sep, options = line.strip().partition("$")
-            if sep and "badfilter" in options.split(",") and not body.startswith(("/", "@@/")):
-                rest = [opt for opt in options.split(",") if opt != "badfilter"]
-                target = normalize(body + ("$" + ",".join(rest) if rest else ""))
-                if target:
-                    disabled.add(target)
-                    count += 1
-                    continue
-            rule = normalize(line)
+        if item.get("format") == "browser":
+            lines = browser_lines(content)
+        else:
+            lines = ((line, True) for line in content.splitlines())
+        for line, eligible in lines:
+            if eligible and "badfilter" in line:
+                body, sep, options = line.strip().partition("$")
+                if sep and "badfilter" in options.split(",") and not body.startswith(("/", "@@/")):
+                    rest = [opt for opt in options.split(",") if opt != "badfilter"]
+                    target = normalize(body + ("$" + ",".join(rest) if rest else ""))
+                    if target:
+                        disabled.add(target)
+                        count += 1
+                        continue
+            rule = normalize(line) if eligible else None
             if rule == "":
                 continue
             count += 1
@@ -150,7 +182,7 @@ def merge(root, items):
                 duplicates += 1
             else:
                 unique.add(rule)
-        logging.info("%s: rules=%d, skipped=%d", name, count, rejected)
+        logging.info("%s: rules=%d, supported=%d, skipped=%d", name, count, count - rejected, rejected)
         if rejected:
             logging.warning("%s: unsupported rules, examples: %r", name, examples)
         minimum = item.get("min_rules", 0)

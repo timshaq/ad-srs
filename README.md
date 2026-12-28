@@ -55,9 +55,9 @@
 
 ### RUTUBE и Яндекс AdFox
 
-В стандартной сборке [config/custom.txt](config/custom.txt) блокирует весь хост `ac.rutube.ru`, включая `/api/v1/`. Это может затронуть и другие запросы к этому хосту. Основной домен `yandex.ru` остаётся доступным. DNS и TLS SNI не раскрывают путь HTTPS-запроса, поэтому sing-box не может выборочно заблокировать `/adfox/277740`.
+В RU AdList правило для `ac.rutube.ru` ограничено путём `/api/*/banner_rules?`, а в русском фильтре AdGuard правило AdFox относится к пути `/adfox/`. DNS и TLS SNI не раскрывают путь HTTPS-запроса. Сборщик пропускает такие правила, чтобы сохранить доступ к остальным страницам и API.
 
-Для точечной блокировки в браузере добавьте [этот список](https://raw.githubusercontent.com/timshaq/ad-srs/main/config/browser.txt) по URL в пользовательские фильтры AdGuard или uBlock Origin. Он содержит два правила для `https://yandex.ru/adfox/277740` и `https://ac.rutube.ru/api/v1/`. Список подключается отдельно и не входит в SRS. При одновременном использовании обоих фильтров sing-box по-прежнему блокирует весь хост `ac.rutube.ru`.
+Для точечной блокировки в браузере добавьте [этот список](https://raw.githubusercontent.com/timshaq/ad-srs/main/config/browser.txt) по URL в пользовательские фильтры AdGuard или uBlock Origin. Он содержит два правила для `https://yandex.ru/adfox/277740` и `https://ac.rutube.ru/api/v1/`. Список подключается отдельно и не входит в SRS.
 
 ## Источники и права
 
@@ -68,10 +68,14 @@
 | [HaGeZi Normal](https://github.com/hagezi/dns-blocklists) · HaGeZi | [GPLv3](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) | Да |
 | [oisd big](https://oisd.nl/) · Stephan van Ruth | [GPLv3](https://github.com/sjhgvr/oisd/blob/main/LICENSE) | Да |
 | [AdGuard DNS filter](https://github.com/AdguardTeam/AdGuardSDNSFilter) · AdGuard и авторы исходных фильтров | [GPLv3](https://github.com/AdguardTeam/AdGuardSDNSFilter/blob/master/LICENSE) | Да |
+| [RU AdList](https://easylist-downloads.adblockplus.org/ruadlist.txt) · Akuma (DemonSat), denis-ovs, Radik245, Lain_13 и dimisa | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Да, доменные правила |
+| [AdGuard Russian filter](https://filters.adtidy.org/extension/chromium/filters/1.txt) · AdGuard и участники AdGuardFilters | [GPLv3](https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE) | Да, доменные правила |
 | [Собственные правила](config/custom.txt) · участники проекта | [GPLv3](LICENSE) | Да |
 | [1Hosts Lite](https://github.com/badmojr/1Hosts) · badmojr и [участники](https://badmojr.github.io/1Hosts/-data/lists/assets.txt) | [MPL 2.0](https://github.com/badmojr/1Hosts/blob/master/LICENSE) | Нет |
 
-Три включённых проекта публикуют готовые списки под GPLv3. Для 1Hosts Lite условия MPL 2.0 при слиянии исходных строк в один общий файл требуют отдельной проверки. Источник отключён. Перед публикацией новых списков проверьте лицензии, авторство и возможность распространения производных файлов под GPLv3. При распространении SRS сохраняйте уведомления, лицензию и доступ к соответствующим исходникам той же версии.
+Из [RU AdList](https://forums.lanik.us/viewforum.php?f=102) взяты и нормализованы доменные правила и исключения. Исходный список распространяется по CC BY 3.0. Авторы также отмечают вклад MORPEH, Fanboy, UA-IX Banlist и [Reek’s Anti-Adblock Killer](https://github.com/reek/anti-adblock-killer).
+
+Для 1Hosts Lite условия MPL 2.0 при слиянии исходных строк в один общий файл требуют отдельной проверки. Источник отключён. Перед публикацией новых списков проверьте лицензии, авторство и возможность распространения производных файлов под GPLv3. При распространении SRS сохраняйте уведомления, лицензию и доступ к соответствующим исходникам той же версии.
 
 ## Локальная сборка
 
@@ -110,7 +114,9 @@ python bin/build.py
 
 Установите `enabled: true` для включения. Порог `min_rules` помогает выявить неполные ответы. Удалённый список должен содержать хотя бы одно поддерживаемое правило. Локальный файл может состоять только из комментариев.
 
-Поддерживаются доменные шаблоны, исключения `@@`, совместимые регулярные выражения, `$important` и перенаправления на нулевой адрес. Сборщик применяет `$badfilter` к совпадающему правилу до компиляции. Ограничения по клиенту, типу DNS-запроса, приложению и URL-пути не отбрасываются по отдельности — вся неподдерживаемая строка пропускается с предупреждением. Если сам компилятор сообщает о потере правил, сборка завершается ошибкой.
+Для браузерных списков укажите `format: browser`. В этом режиме сборщик принимает только полные доменные правила вида `||ads.example.org^` и исключения `@@||allowed.example.org^`, в том числе с `$important` и `$badfilter`. Правила с URL-путями, ограничениями по сайту или типу запроса, косметические фильтры и условные блоки расширений пропускаются. Порог `min_rules` учитывает только совместимые строки.
+
+Для DNS-списков (`format: dns` по умолчанию) поддерживаются доменные шаблоны, исключения `@@`, совместимые регулярные выражения, `$important` и перенаправления на нулевой адрес. Сборщик применяет `$badfilter` к совпадающему правилу до компиляции. Ограничения по клиенту, типу DNS-запроса, приложению и URL-пути не отбрасываются по отдельности — вся неподдерживаемая строка пропускается с предупреждением. Если сам компилятор сообщает о потере правил, сборка завершается ошибкой.
 
 ## Автоматизация
 
